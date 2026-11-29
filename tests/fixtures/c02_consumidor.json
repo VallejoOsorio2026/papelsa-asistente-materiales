@@ -1,0 +1,39 @@
+{
+  "_nota": "Fixtures SINTETICOS para A/B (consumidor). Generados ejecutando js/parser.js y js/output.js sin modificarlos. Son especificacion, no implementacion: no afirman que A los haya implementado. Codigos, centros y almacenes son inventados; no pegar en SAP ni crear ordenes.",
+  "parser": [
+    {
+      "entrada": "cuatro rodamientos 6205 SKF",
+      "items": [
+        {"orden": 1, "textoOriginal": "cuatro rodamientos 6205 SKF", "texto": "rodamientos 6205 SKF", "cantidad": 4, "cantidadAsumida": false}
+      ],
+      "p_query_a_enviar": "rodamientos 6205 SKF",
+      "nota": "Solo el texto del item viaja a la busqueda; la cantidad (4) la conserva A y NUNCA se envia."
+    },
+    {
+      "entrada": "llave 1/2",
+      "items": [
+        {"orden": 1, "textoOriginal": "llave 1/2", "texto": "llave 1/2", "cantidad": 1, "cantidadAsumida": true}
+      ],
+      "p_query_a_enviar": "llave 1/2",
+      "nota": "La medida 1/2 queda intacta; cantidad 1 asumida segun RN-004 y debe advertirse."
+    }
+  ],
+  "salida_sap": {
+    "solicitud": {
+      "items": [
+        {
+          "elegido": {"material": "10000001", "descripcion": "RODAMIENTO 6205 SKF (SINTETICO)", "unidad": "UN", "almacen": "A000", "centro": "P000"},
+          "cantidad": 4,
+          "cantidadAsumida": false
+        }
+      ]
+    },
+    "tsv": "10000001\tRODAMIENTO 6205 SKF (SINTETICO)\t4\tUN\tL\t\tA000\tP000",
+    "columnas": 8,
+    "tabuladores_por_fila": 7,
+    "encabezados": false,
+    "T": "L",
+    "S": "",
+    "nota": "Sin encabezados, ocho columnas, siete tabuladores. El codigo se emite como cadena (ceros iniciales intactos). Centro y almacen salen de la ubicacion que el usuario confirmo."
+  }
+}

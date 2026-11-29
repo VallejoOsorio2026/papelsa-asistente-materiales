@@ -53,7 +53,8 @@ diferencia.
 | 025 | correo | 024 |
 | 026 | area_almacen | 023 · ⚠️ el archivo no existe |
 | 035 | funciones_consulta | 002, 005, 007, 012, 013, 021, 030 |
-| 037 | contrato_elsa_v1 | 002, 005, 007, 030 · **el último** |
+| 037 | contrato_elsa_v1 | 002, 005, 007, 030 |
+| 038 | contrato_elsa_v1_busqueda | 035, 037 · **el último** · ⚠️ preparado en local, no aplicado |
 
 Los archivos 030 a 036 son del bloque M1-B: objetos que ya
 existían en Supabase sin copia aquí, recuperados por
@@ -66,6 +67,13 @@ reproduce nada que ya existiera: crea la fachada contractual
 Materiales–ELSA V1, que es superficie nueva. Va al final porque
 depende de objetos de M1-B —`es_material_baja` del 030— y de la
 identidad del 005.
+
+**038 es de C02** y amplía la fachada de 037 de forma aditiva: añade
+`elsa_v1_search_materials_by_text` y una cuarta operación al descriptor, y
+reutiliza `consultar_materiales` (035) sin modificarla. `sql/038_revert.sql`
+la deshace y restaura el descriptor de 037. **No está aplicada en ninguna
+base**; el orden de aplicación remota se decide en un bloque aparte. 037 no
+se edita: las migraciones históricas no se reescriben.
 
 **024 y 036.** El 024 deja la orden de trabajo en 7 dígitos.
 Producción pasó después a 8 (restricción y función). El 036

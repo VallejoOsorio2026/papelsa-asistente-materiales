@@ -4,6 +4,7 @@
 **Transporte:** RPC de Supabase sobre HTTPS/PostgREST
 **Implementación:** [`sql/037_contrato_elsa_v1.sql`](../sql/037_contrato_elsa_v1.sql)
 **Pruebas del proveedor:** [`tests/m1c_contrato_v1.sh`](../tests/m1c_contrato_v1.sh)
+**Ampliación C02 (búsqueda textual):** [`sql/038_contrato_elsa_v1_busqueda.sql`](../sql/038_contrato_elsa_v1_busqueda.sql) · reversión [`sql/038_revert.sql`](../sql/038_revert.sql) · pruebas [`tests/m1d_busqueda_texto.sh`](../tests/m1d_busqueda_texto.sh) — **preparada en local; NO aplicada ni desplegada en ninguna base**
 
 Este documento es lo que **Materiales se compromete a cumplir**. La gobernanza
 del contrato —quién puede romperlo y con qué constancia— vive en
@@ -47,14 +48,21 @@ porque esa lógica es propiedad de Materiales.
 | `lookup_material_by_code` | `public.elsa_v1_lookup_material_by_code(text, text)` | **Sí** |
 | `get_inventory_status` | `public.elsa_v1_get_inventory_status(text)` | **Sí** |
 | `get_contract_descriptor` | `public.elsa_v1_get_contract_descriptor()` | **Sí** |
-| `search_materials_by_text` | — | **No.** Definida en los ADR, sin implementar y **fuera del descriptor** |
+| `search_materials_by_text` | `public.elsa_v1_search_materials_by_text(text, text, integer)` | **Solo con 038 aplicada** (C02, §11). Con la base en 037 **no existe y no figura en el descriptor** |
 
-`search_materials_by_text` **no tiene RPC y no aparece en el descriptor**.
-Sigue definida normativamente en los ADR de ELSA para el futuro, pero este
-descriptor enumera lo que ofrece, no lo que algún día ofrecerá. Habilitarla solo
-por simetría habría sido prometer algo que nadie cumple.
+**Dos estados de la base.** En el estado **037** (el que describe el cierre M1-C)
+`search_materials_by_text` no tiene RPC y no aparece en el descriptor. En el
+estado **038** —ampliación aditiva de C02, hoy solo preparada en local— la RPC
+existe y el descriptor ofrece cuatro operaciones. El descriptor enumera lo que
+la base ofrece de verdad, nunca lo que algún día ofrecerá. Los apartados 3 a 10
+describen el estado 037 salvo que digan lo contrario; la búsqueda textual está
+en el §11.
 
 ## 3. Descriptor
+
+Estado **037**. Con **038**, `operations` añade al final una cuarta entrada
+`{"name": "search_materials_by_text", "transport_binding": "/rest/v1/rpc/elsa_v1_search_materials_by_text", "deprecated": false}`;
+las tres primeras y `unsupported_fields` no cambian.
 
 ```json
 {
@@ -300,13 +308,136 @@ Materiales se compromete a:
 
 | # | Límite |
 |---|---|
-| L1 | **La fachada no está desplegada.** Está versionada y probada en local; aplicarla a producción es una fase posterior y autorizada aparte |
+| L1 | Texto histórico: «la fachada no está desplegada». **Contradice el encabezado de este documento** («desplegado en producción el 2026-09-28», [cierre M1-C](project/closures/2026-09-28_M1-C_cierre.md)). La inconsistencia queda registrada; **C02 no la resuelve ni la verifica en vivo**, y no declara ninguna verificación nueva de producción |
 | L2 | `coverage` es **siempre `UNKNOWN`**: no existe metadata de ingestión que respalde otra cosa |
 | L3 | `rule_verifiable` es **siempre falso**: las reglas derivadas están publicadas en prosa, sin prueba que las demuestre |
 | L4 | `extracted_at` **nunca se rellena** |
 | L5 | `UNAVAILABLE` no lo emite el proveedor |
 | L6 | Sin consulta por lote: el transporte V1 es unitario |
 | L7 | La validación local se hizo en PostgreSQL 16; producción es PostgreSQL 17 |
+| L8 | **038 no está aplicada en ninguna base.** Sus pruebas dinámicas y la reversión **no se han ejecutado** (no había base local desechable autorizada). Solo hay verificación estática |
+| L9 | La búsqueda textual hereda PENDIENTE-021 (ACL amplio de `consultar_materiales`) y el `p_contract_version` sin uso del lookup legado. C02 no los corrige |
+
+## 11. Búsqueda textual asistida (C02, estado 038)
+
+> **Preparada en local, no desplegada.** **D1** sigue siendo V1
+> (`contract_version="1"`, sin 1.1, lookup sin cambios). **D2** sin
+> `INVALID_REQUEST`: la validación es un error de argumento. **D3** sin puntaje
+> ni mensajes libres del buscador. **D4** solo el comentario de `js/output.js`.
+
+Responde **«¿qué se parece a este texto?»** y **no identifica**: toda coincidencia
+es una **sugerencia** que el consumidor confirma con `lookup_material_by_code`.
+Reutiliza `consultar_materiales` (035) sin cambiarla: ranking, sinónimos,
+existencias (RN-030), multiubicación (RN-033), baja (RN-034) y niveles (RN-021)
+siguen siendo del motor.
+
+### 11.1 Petición
+
+`public.elsa_v1_search_materials_by_text(p_contract_version text, p_query text, p_limit integer DEFAULT 5)`
+· `/rest/v1/rpc/elsa_v1_search_materials_by_text`
+
+```json
+{ "p_contract_version": "1", "p_query": "rodamientos 6205 SKF", "p_limit": 5 }
+```
+
+Solo el **texto del ítem**: sin cantidad ni contexto de ELSA. Identidad: el JWT del
+usuario en cada llamada; sin `service_role`.
+
+### 11.2 Validación y errores (D2)
+
+Orden fijo: **1) acceso** → 2) validación → 3) inventario. Quien no está autorizado
+recibe `REJECTED` aunque sus argumentos sean inválidos.
+
+| Caso | Resultado |
+|---|---|
+| Sin sesión válida o perfil inactivo | `call_status="REJECTED"`, `search=null`, `candidates=[]` |
+| `p_contract_version` nulo o distinto de la cadena `"1"` | Error SQLSTATE **22023** |
+| `p_query` nulo, o de menos de 2 o más de 120 caracteres tras recortar espacios | Error **22023** |
+| `p_limit` nulo, menor que 1 o mayor que 15 | Error **22023** |
+| Sin versión activa utilizable | `call_status="NO_ACTIVE_INVENTORY"`, sin inventario ni candidatos |
+| Fallo técnico | Error de la RPC; **nunca** una lista vacía |
+
+PostgREST suele traducir 22023 a HTTP 400, pero **no está probado**: verificarlo
+antes de depender de ello. `UNAVAILABLE` lo emite el consumidor, no el proveedor.
+Sin coerción silenciosa y sin `offset`.
+
+### 11.3 Respuesta `OK` (ejemplo sintético)
+
+Refleja la forma que construye la función, **no una ejecución real**.
+
+```json
+{
+  "contract_version": "1",
+  "call_status": "OK",
+  "inventory": { "version_number": 17, "loaded_at": "2026-01-01T00:00:00Z",
+                 "row_count": 100, "source_file_label": "sintetico.xlsx", "extracted_at": null },
+  "coverage": { "state": "UNKNOWN", "observed_scope": null, "expected_scope": null,
+                "missing_scope": null, "scope_kind": null, "declared_at": null },
+  "search": {
+    "query": "rodamientos 6205 SKF", "applied_limit": 5, "has_more": false,
+    "confidence_level": 4, "identification": "NOT_AUTHORITATIVE", "absence": null
+  },
+  "candidates": [
+    { "rank": 1, "code": "10000001", "descripcion": "RODAMIENTO 6205 SKF (SINTETICO)",
+      "unidad": "UN", "material_antiguo": null, "match_kind": "REFERENCE",
+      "total_disponible":   { "value": 6, "rule_reference": "RN-030", "rule_verifiable": false },
+      "total_comprometido": { "value": 0, "rule_reference": "RN-030", "rule_verifiable": false },
+      "dado_de_baja":       { "value": false, "rule_reference": "RN-034", "rule_verifiable": false },
+      "location_count": 2, "requires_confirmation": "lookup_material_by_code" }
+  ]
+}
+```
+
+Sin candidatos: `candidates: []` y `search.absence = {"reason": "NOT_RETURNED_BY_SOURCE",
+"authoritative": false, "basis": "…"}`. No `OK` (`REJECTED`, `NO_ACTIVE_INVENTORY`):
+`inventory`, `coverage` y `search` en `null`, `candidates: []`.
+
+### 11.4 Campos, tipos y nulos
+
+| Campo | Semántica |
+|---|---|
+| `search.query` | Eco del texto **recortado**. No registrarlo en logs |
+| `search.has_more` | `hay_mas` del motor: **posibilidad** de ampliar, no prueba de más resultados ni total global |
+| `search.confidence_level` | Nivel RN-021 (entero), **metadato no factual**. Depende del límite: con `p_limit=1` el motor no ve un segundo candidato y el nivel puede salir mayor. Un nivel 5 sigue siendo **sugerencia**. **Prohibido seleccionar automáticamente por nivel:** la elección es siempre explícita del usuario |
+| `search.identification` | Siempre `NOT_AUTHORITATIVE` |
+| `search.absence` | `null` si hay candidatos. **No demuestra que el material no exista** |
+| `rank` | 1..n, **orden del motor**, sin reordenar |
+| `code` | Cadena, ceros iniciales intactos |
+| `descripcion`, `unidad`, `material_antiguo` | Agregación independiente por campo: **no necesariamente de la misma fila**. Pueden ser `null` si el motor los devuelve nulos; no se inventan |
+| `total_disponible`, `total_comprometido`, `dado_de_baja` | Como §5.6, calculados sobre las filas **que el motor devolvió**: pueden diferir del lookup, que manda. **No son stock de un almacén** |
+| `location_count` | Ubicaciones que el motor devolvió. El detalle **no** se transporta |
+
+No se expone puntaje, mensaje libre, `total` ni `mostrados` del motor.
+
+| `origen` del motor | `match_kind` |
+|---|---|
+| `codigo` | `CODE_FIELD` |
+| `codigo antiguo` | `OLD_CODE_FIELD` |
+| `referencia` | `REFERENCE` |
+| `medida` | `MEASURE` |
+| `descripcion aproximada` | `DESCRIPTION_APPROX` |
+| `descripcion` | `DESCRIPTION` |
+| cualquier otro | `OTHER_MATCH` |
+
+Nunca se emite `EXACT_MATERIAL_CODE` ni `attribution`: sería atribución factual de
+una sugerencia.
+
+### 11.5 Misma versión
+
+La RPC es `STABLE`: las consultas de una función `STABLE` usan la instantánea de
+la consulta que la llama, así que `inventory` y el motor leen la **misma** carga.
+No se afirma más atomicidad. Además la función aborta con error si la versión
+activa cambia durante la llamada. **Sin prueba dinámica todavía** (L8).
+
+### 11.6 Compatibilidad y responsabilidades de A/B
+
+Añadir una operación al descriptor es **compatible** (§8). Que el consumidor
+actual acepte el descriptor aditivo **no pudo comprobarse desde este repositorio**:
+**gate pendiente de A**. Tras elegir un candidato, A llama a
+`lookup_material_by_code` con `code` y exige el **mismo código actual**; si cambia
+la versión o el código, refresca y pide reconfirmación. B presenta candidatos,
+ubicaciones y salida. El usuario revisa versión, ubicación, código actual y
+cantidad. Fixtures sintéticos: `tests/fixtures/c02_consumidor.json`.
 
 ## Ver también
 

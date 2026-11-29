@@ -13,6 +13,7 @@
 *.json
 !data/README.md
 !package.json
+!tests/fixtures/c02_consumidor.json
 
 # --- CREDENCIALES Y SECRETOS ---
 .env
