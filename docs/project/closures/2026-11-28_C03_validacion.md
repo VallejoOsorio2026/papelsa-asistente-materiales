@@ -77,3 +77,48 @@ guiones en el host (tiene Bash y Python) con un **shim temporal de `psql`**, fue
 9. Registrar RAM y duración. Limpieza: `docker rm -f` **solo** del contenedor creado y etiquetado `c03`.
 10. Si algo falla: corregir defectos concretos de 038 y repetir (máx. dos ciclos). No marcar la reversión como
     verificada si alguna comprobación falla.
+
+## 6. Resultado de la ejecución dinámica (2026-11-29, intento `20261129_174457`)
+
+**Entorno:** PostgreSQL 16.15 en contenedor Docker propio y desechable (`postgres:16` ya presente, `--pull=never`,
+sin red, sin puertos, sin volúmenes, 512 MB / 1 CPU), base `c03_m1d`, datos sintéticos. Contenedor eliminado al
+terminar; contenedores ajenos intactos. **No es Supabase ni PostgREST.**
+
+| Fase | Salida | Aserciones |
+|---|---|---|
+| m1c baseline 037 | 0 | 177 ok · 0 FALLO |
+| m1c con 038 aplicada (`M1C_ESTADO=038`) | 0 | 177 ok · 0 FALLO |
+| m1d dinámico + reversión | 0 | 148 ok · 0 FALLO |
+| m1c repetido tras revertir (037) | 0 | 177 ok · 0 FALLO |
+
+Tras revertir: RPC de búsqueda inexistente; definición, ACL y comentario del descriptor **idénticos** a los de 037
+(comparación estricta de huella; la copia de los `.sql` se normalizó a LF porque el repo guarda LF y el worktree
+de Windows tiene 037 en CRLF).
+
+**Intentos previos fallidos (defectos del ejecutor, no de 038):** conversión de rutas de Git Bash, base consultada
+antes de crearse, código de salida vacío, guarda de procesos con falsos positivos, verificación de destino
+demasiado estricta y diferencia CRLF/LF en la comparación.
+
+**Sigue NO ACREDITADO:** ranking, errata, referencia/medida y sinónimos del motor real (motor sustituto);
+PostgREST, JWT y HTTP 400; ACL real de Supabase; gate de A. Pendientes heredados sin cambios (PENDIENTE-021, etc.).
+**Veredicto:** PASS local con motor sustituto. Apto para revisión; **no apto para despliegue** sin gate de A y
+autorizaciones remotas separadas.
+
+## 7. Cierre de C03 y validaciones pendientes
+
+C03 se da por cerrado a nivel local por decisión del operador (2026-11-29). El Frente C queda **en pausa**. Este
+cierre es de la validación dinámica local; **no** autoriza despliegue, push ni PR.
+
+**Evidencias conservadas** (fuera del repositorio, sin datos reales):
+- Ejecutor y resultados: `C:\Users\juanp\elsa-c\c03_runner\` (`run_c03.ps1`, `out\<fecha>\`); intento válido
+  `out\20261129_174457\`.
+- Respaldo del diff previo: `C:\Users\juanp\elsa-c\backup\`.
+- Commit local previo: `8f7c4b5`. Sin push.
+
+**Validaciones PENDIENTES (no acreditadas):**
+1. **PostgREST:** transporte real y HTTP 400 ante SQLSTATE 22023.
+2. **JWT:** autenticación con el token real del usuario.
+3. **ACL real de Supabase:** incluidos `pg_default_acl` y las deudas heredadas (PENDIENTE-021).
+4. **Motor de búsqueda real:** ranking, errata, referencia/medida y sinónimos; la prueba usó un sustituto.
+5. **Gate de A:** que el consumidor acepte el descriptor ampliado y confirme con el lookup exacto.
+6. Aplicación remota de 038, rollback remoto, PR/merge y despliegue: bloques separados, no autorizados.
