@@ -4,18 +4,17 @@
 // ============================================================
 // RN-008: una unica salida consolidada, para que el ingeniero
 // copie y pegue una sola vez.
-// RN-027: nueve columnas separadas por tabulador, en el orden
-// exacto de la pantalla de SAP:
+// RN-027: ocho columnas separadas por tabulador (siete
+// tabuladores por fila), en el orden exacto de la pantalla de SAP:
 //
 //   Componente · Denominacion · Ctd. Neces. · UM · T · S ·
 //   Almacen · Centro
 //
 // La columna TE aparece en la pantalla de SAP pero no admite
 // valor al pegar: incluirla desplazaba todos los datos una
-// posicion a la derecha.
-//   T · S · Almacen · Centro
+// posicion a la derecha, asi que NO se emite.
 //
-// TE y S van siempre vacias. T lleva siempre la letra L.
+// S va siempre vacia. T lleva siempre la letra L.
 //
 // RN-028: el sistema NO crea la orden en SAP. El ingeniero
 // sigue siendo responsable de trasladar la informacion.

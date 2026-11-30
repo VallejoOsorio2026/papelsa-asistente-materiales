@@ -20,6 +20,15 @@
 #      esqueleto minimo con datos sinteticos y comprueba el
 #      comportamiento real.
 #
+# Estado de la base probada (nivel 2), variable M1C_ESTADO:
+#   037 (por defecto): base historica, solo 037 aplicada. El
+#       descriptor ofrece tres operaciones y no hay busqueda.
+#   038: base ampliada por C02 (sql/038_contrato_elsa_v1_busqueda.sql).
+#       El descriptor ofrece cuatro; las tres originales y su
+#       semantica no cambian. Las pruebas de la busqueda en si
+#       viven en tests/m1d_busqueda_texto.sh.
+# Los controles ESTATICOS leen siempre sql/037, que no se modifica.
+#
 # Uso:
 #   tests/m1c_contrato_v1.sh
 #   M1C_TEST_DB="host=/ruta/socket dbname=m1c user=postgres" \
@@ -45,6 +54,10 @@ fi
 
 python3 - <<'PYEOF'
 import os, re, subprocess, sys, tempfile
+
+ESTADO = os.environ.get("M1C_ESTADO", "037")
+if ESTADO not in ("037", "038"):
+    print("ERROR: M1C_ESTADO debe ser 037 o 038."); sys.exit(2)
 
 RUTA = "sql/037_contrato_elsa_v1.sql"
 sql = open(RUTA, encoding="utf-8").read()
@@ -101,7 +114,7 @@ ok(not re.search(r"'transport',\s", desc),
 ok("'available'" not in desc, "NINGUNA operacion declara 'available'")
 
 print()
-print("Descriptor: operaciones ofrecidas")
+print("Descriptor: operaciones ofrecidas (sql/037 historico)")
 nombres = re.findall(r"'name',\s*'([a-z_]+)'", desc)
 ok(nombres == ["lookup_material_by_code",
                "get_inventory_status",
@@ -123,9 +136,9 @@ ok("'deprecated',        false" in desc or "'deprecated', false" in desc,
    "las operaciones declaran deprecated false")
 
 print()
-print("Busqueda textual NO habilitada")
+print("Busqueda textual NO habilitada en 037 historico (C02 la anade en 038)")
 ok(not re.search(r"FUNCTION public\.elsa_v1_search", sql, re.I),
-   "no existe RPC de busqueda textual: no se habilita por simetria")
+   "037 no define RPC de busqueda textual (la anade 038, aparte)")
 
 print()
 print("Invariante del lookup exacto")
@@ -427,10 +440,12 @@ else:
         ok(v is not None and "transport" not in (v or "").split(","),
            "el JSON real NO trae un campo superior 'transport'")
 
+        TRES = "lookup_material_by_code,get_inventory_status,get_contract_descriptor"
+        ESPERADAS = TRES if ESTADO == "037" else TRES + ",search_materials_by_text"
         v, e = psql("select string_agg(o->>'name', ',') from jsonb_array_elements("
                     "public.elsa_v1_get_contract_descriptor()->'operations') o")
-        ok(v == "lookup_material_by_code,get_inventory_status,get_contract_descriptor",
-           f"operations enumera solo las tres disponibles (tiene: {v})")
+        ok(v == ESPERADAS,
+           f"[estado {ESTADO}] operations enumera {ESPERADAS} (tiene: {v})")
 
         v, e = psql("select count(*) from jsonb_array_elements("
                     "public.elsa_v1_get_contract_descriptor()->'operations') o "
@@ -440,15 +455,19 @@ else:
         v, e = psql("select count(*) from jsonb_array_elements("
                     "public.elsa_v1_get_contract_descriptor()->'operations') o "
                     "where o->>'name' = 'search_materials_by_text'")
-        ok(v == "0", "search_materials_by_text no aparece en el JSON real")
+        ok(v == ("0" if ESTADO == "037" else "1"),
+           f"[estado {ESTADO}] search_materials_by_text "
+           f"{'no aparece' if ESTADO == '037' else 'aparece una vez'} en el JSON real")
 
         v, e = psql("select string_agg(o->>'transport_binding', ',') from "
                     "jsonb_array_elements(public.elsa_v1_get_contract_descriptor()"
                     "->'operations') o")
-        ok(v == "/rest/v1/rpc/elsa_v1_lookup_material_by_code,"
+        BASE = ("/rest/v1/rpc/elsa_v1_lookup_material_by_code,"
                 "/rest/v1/rpc/elsa_v1_get_inventory_status,"
-                "/rest/v1/rpc/elsa_v1_get_contract_descriptor",
-           "los enlaces son rutas /rest/v1/rpc/... concretas")
+                "/rest/v1/rpc/elsa_v1_get_contract_descriptor")
+        ok(v == (BASE if ESTADO == "037"
+                 else BASE + ",/rest/v1/rpc/elsa_v1_search_materials_by_text"),
+           f"[estado {ESTADO}] los enlaces son rutas /rest/v1/rpc/... concretas")
 
         v, e = psql("select public.elsa_v1_get_contract_descriptor()"
                     "->>'unsupported_fields'")
